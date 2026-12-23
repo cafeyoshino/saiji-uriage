@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>催事 売上報告</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-title" content="売上報告">
+<style>
+:root{--ink:#3d2014;--sub:#7a6254;--gold:#c8a063;--line:#dccfbf;--bg:#f8f3ea;--bad:#a92b1c}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif}
+main{max-width:480px;margin:0 auto;padding:16px 16px 48px}
+header{background:#fff;border-bottom:3px solid var(--gold);text-align:center;padding:14px}
+header img{width:150px;height:auto;display:block;margin:0 auto}
+h1{font-size:18px;margin:6px 0 0}
+label,.lb{display:block;font-weight:700;margin:18px 0 6px}
+input[type=text],input[type=date]{width:100%;min-height:52px;font:inherit;font-size:18px;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;-webkit-appearance:none;appearance:none}
+.num{position:relative}.num input{text-align:right;padding-right:44px;font-size:20px;font-variant-numeric:tabular-nums}
+.num span{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--sub)}
+.hint{color:var(--sub);font-size:14px;margin:4px 0 0}
+.tax{display:flex;justify-content:space-between;margin-top:18px;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.tax b{font-size:20px;font-variant-numeric:tabular-nums}
+.pick{display:block;margin:0;text-align:center;border:2px dashed var(--gold);border-radius:8px;background:#fff;padding:20px 12px;cursor:pointer}
+#f1{position:absolute;width:1px;height:1px;opacity:0}
+#f1:focus-visible+.pick,button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#im1{display:block;width:100%;max-height:420px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px;margin-top:10px}
+button{width:100%;min-height:56px;margin-top:20px;border:0;border-radius:8px;background:var(--ink);color:#fff;font:inherit;font-size:18px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.55}
+#warn{color:var(--bad);font-weight:700;margin:16px 0 0;white-space:pre-line}#warn:empty{display:none}
+#msg{text-align:center;padding:48px 8px;white-space:pre-line}
+dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0}
+dt{color:var(--sub)}dd{margin:0;text-align:right;font-weight:700;overflow-wrap:anywhere}
+h2{font-size:22px;margin:20px 0 0}#doneV{white-space:pre-line}
+</style>
+</head>
+<body>
+<header><img src="logo.png" alt="ヨシノベーカリー" width="300" height="207"><h1>催事 売上報告</h1></header>
+<main>
+<div id="msg" role="status">読み込んでいます…</div>
+<form id="form" hidden novalidate>
+  <label for="date">日付</label><input type="date" id="date"><p class="hint" id="dow"></p>
+  <label for="brand">ブランド名</label><input type="text" id="brand" maxlength="60" autocomplete="off">
+  <label for="incl">売上額（税込）</label><div class="num"><input type="text" id="incl" inputmode="numeric" autocomplete="off"><span>円</span></div>
+  <label for="excl">売上額（税抜）</label><div class="num"><input type="text" id="excl" inputmode="numeric" autocomplete="off"><span>円</span></div>
+  <div class="tax"><span>消費税（自動計算）</span><b id="tax">−</b></div>
+  <label for="cust">客数</label><div class="num"><input type="text" id="cust" inputmode="numeric" autocomplete="off"><span>人</span></div>
+  <div class="lb">報告書・精算レシートの写真</div>
+  <input type="file" id="f1" accept="image/*"><label class="pick" for="f1" id="pick">写真を撮る・選ぶ（1枚）</label>
+  <p class="hint">報告書とレシートを1枚に。レシートの上から下まで全部写してください。</p>
+  <img id="im1" alt="選んだ写真" hidden>
+  <p id="warn" role="alert"></p>
+  <button id="send">登録する</button>
+</form>
+<section id="done" hidden>
+  <h2 id="doneH" tabindex="-1"></h2><dl id="doneL"></dl><p id="doneV" role="status"></p>
+  <button type="button" id="again">続けて入力する</button>
+</section>
+</main>
+<script>
+var GAS_URL='https://script.google.com/macros/s/AKfycbzNAIJ-vy5-ZZl5Ct0eBU2qCrtDXCWGLOsuLt7oGIwHE2vJ-pUe0T9YQlVpqDL8b7fb/exec';
+var MAX_MB=25,KEY='',AI=false,IMG=null,ARMED='',BUSY=false,PICK=0;
+function $(i){return document.getElementById(i)}
+function today(){return new Date(Date.now()+9*36e5).toISOString().slice(0,10)}
+function yen(n){return n.toLocaleString('ja-JP')}
+function num(i){var s=$(i).value.normalize('NFKC').replace(/[,\s円人¥\\]/g,'');return /^\d{1,9}$/.test(s)?Number(s):null}
+function jday(s){var d=new Date(s+'T00:00:00Z');return isNaN(d)?'':(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日（'+'日月火水木金土'[d.getUTCDay()]+'）'}
+function warn(t){$('warn').textContent=t||''}
+function call(action,payload){
+  return fetch(GAS_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({key:KEY,action:action,payload:payload||{}})})
+  .then(function(r){return r.json()}).catch(function(){throw new Error('通信できませんでした。電波を確認して、もう一度押してください。')})
+  .then(function(r){if(!r.ok)throw new Error(r.error);return r.data})}
+
+/* JPEGは選んだファイルをそのまま送る。HEICやPNGだけJPEGに変換する */
+function read(b,how){return new Promise(function(ok,ng){var r=new FileReader();r.onload=function(){ok(r.result)};r.onerror=function(){ng(new Error('写真を読み込めませんでした。もう一度選んでください。'))};r[how](b)})}
+function open_(f){return new Promise(function(ok,ng){var u=URL.createObjectURL(f),i=new Image();i.onload=function(){ok(i)};i.onerror=function(){URL.revokeObjectURL(u);ng(new Error('この画像は開けませんでした。JPEGかPNGで選んでください。'))};i.src=u})}
+function toJpeg(i){var w=i.naturalWidth,h=i.naturalHeight,k=Math.min(1,Math.sqrt(16e6/(w*h))),c=document.createElement('canvas');c.width=Math.floor(w*k);c.height=Math.floor(h*k);var g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.95)}
+function load(f){
+  if(f.size>MAX_MB*1048576)return Promise.reject(new Error('写真のサイズが大きすぎます（'+MAX_MB+'MBまで）。'));
+  return Promise.all([read(f.slice(0,3),'readAsArrayBuffer'),open_(f)]).then(function(x){var b=new Uint8Array(x[0]);
+    return Promise.resolve(b[0]===255&&b[1]===216&&b[2]===255?read(f.slice(0,f.size,'image/jpeg'),'readAsDataURL'):toJpeg(x[1])).then(function(d){return{data:d,url:x[1].src}})})}
+
+function clearImg(){PICK++;IMG=null;if($('im1').src)URL.revokeObjectURL($('im1').src);$('im1').removeAttribute('src');$('im1').hidden=true;$('pick').textContent='写真を撮る・選ぶ（1枚）'}
+$('f1').onchange=function(){var f=this.files[0];if(!f)return;this.value='';clearImg();disarm();warn();var id=PICK;$('pick').textContent='読み込んでいます…';
+  load(f).then(function(x){if(id!==PICK){URL.revokeObjectURL(x.url);return}IMG=x.data;$('im1').src=x.url;$('im1').hidden=false;$('pick').textContent='写真を選び直す'})
+  .catch(function(e){if(id===PICK){clearImg();warn(e.message)}})};
+
+function disarm(){ARMED='';$('send').textContent='登録する'}
+function calc(){var a=num('incl'),b=num('excl');$('tax').textContent=a===null||b===null?'−':b>a?'税抜が税込より大きいです':yen(a-b)+'円'}
+['incl','excl','cust'].forEach(function(i){$(i).onblur=function(){var n=num(i);if(n!==null)this.value=yen(n)};$(i).onfocus=function(){var n=num(i);if(n!==null)this.value=n}});
+$('form').oninput=function(e){if(BUSY||e.target===$('f1'))return;calc();$('dow').textContent=jday($('date').value);if(ARMED){disarm();warn()}};
+
+$('form').onsubmit=function(e){e.preventDefault();if(BUSY)return;warn();
+  var p={date:$('date').value,brand:$('brand').value.trim(),salesIncl:num('incl'),salesExcl:num('excl'),customers:num('cust')},m=[];
+  if(!p.date)m.push('日付を選んでください');else if(p.date>today())m.push('未来の日付は登録できません');
+  if(!p.brand)m.push('ブランド名を入力してください');
+  if(p.salesIncl===null)m.push('売上額（税込）を数字で入力してください');
+  if(p.salesExcl===null)m.push('売上額（税抜）を数字で入力してください');
+  if(p.salesIncl!==null&&p.salesExcl!==null&&p.salesExcl>p.salesIncl)m.push('税抜が税込より大きくなっています');
+  if(p.customers===null)m.push('客数を数字で入力してください');
+  if(!IMG)m.push('写真を選んでください');
+  if(m.length)return warn(m.join('\n'));
+  var id=p.date+'|'+p.brand;p.overwrite=ARMED===id;p.image=IMG;lock(true);
+  call('save',p).then(function(r){lock(false);
+    if(r.duplicate){ARMED=id;$('send').textContent='上書きして登録する';warn(jday(p.date)+'の「'+p.brand+'」はすでに登録があります。入れ直す場合は、もう一度押してください。');return}
+    finish(p,r)
+  }).catch(function(x){lock(false);warn(x.message)})};
+function lock(on){BUSY=on;[].forEach.call($('form').elements,function(x){x.disabled=on});$('send').textContent=on?'登録しています…':ARMED?'上書きして登録する':'登録する'}
+function finish(p,r){
+  $('doneH').textContent=r.updated?'上書きしました':'登録しました';var l=$('doneL');l.textContent='';
+  [['日付',jday(p.date)],['ブランド名',p.brand],['売上額（税込）',yen(p.salesIncl)+'円'],['売上額（税抜）',yen(p.salesExcl)+'円'],['消費税',yen(p.salesIncl-p.salesExcl)+'円'],['客数',yen(p.customers)+'人'],['写真','保存済み']].forEach(function(x){
+    var a=document.createElement('dt'),b=document.createElement('dd');a.textContent=x[0];b.textContent=x[1];l.append(a,b)});
+  $('form').hidden=true;$('done').hidden=false;$('doneV').textContent='';scrollTo(0,0);$('doneH').focus();
+  if(AI){$('doneV').textContent='写真と入力を照合しています…（閉じても登録は残ります）';
+    call('verify',{ticket:r.ticket}).then(function(v){$('doneV').textContent='写真との照合：'+v.status+(v.lines.length?'\n'+v.lines.join('\n'):'')}).catch(function(e){$('doneV').textContent=e.message})}}
+$('again').onclick=function(){['incl','excl','cust'].forEach(function(i){$(i).value=''});clearImg();disarm();warn();calc();setDate();$('done').hidden=true;$('form').hidden=false;scrollTo(0,0)};
+function setDate(){$('date').max=today();$('date').value=today();$('dow').textContent=jday(today())}
+
+function start(){
+  var m=/[#&]k=([\w-]+)/.exec(location.hash);
+  try{if(m)localStorage.setItem('saiji_key',m[1]);KEY=m?m[1]:localStorage.getItem('saiji_key')||''}catch(e){KEY=m?m[1]:''}
+  if(!KEY){$('msg').textContent='配布されたリンクから開いてください。';return}
+  call('login').then(function(c){AI=c.ai;$('brand').value=c.lastBrand||'';setDate();$('msg').hidden=true;$('form').hidden=false})
+  .catch(function(e){$('msg').textContent=e.message})}
+window.onhashchange=function(){location.reload()};
+start();
+</script>
+</body>
+</html>
